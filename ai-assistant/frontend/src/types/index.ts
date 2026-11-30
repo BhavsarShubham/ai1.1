@@ -9,6 +9,7 @@ export interface ChatRequest {
   temperature?: number;
   provider?: string;
   model?: string;
+  attached_documents?: string[];
 }
 
 export interface ChatResponse {
@@ -83,6 +84,8 @@ export interface UploadResponse {
   chunks_indexed: number;
   status: string;
   file_size: number;
+  file_type?: string;
+  is_image?: boolean;
 }
 
 // === Health Types ===

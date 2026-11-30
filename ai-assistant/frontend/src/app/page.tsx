@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import { ChatArea } from "@/components/ChatArea";
-import { DocumentPanel } from "@/components/DocumentPanel";
 import { HealthBadge } from "@/components/HealthBadge";
 import type { Session, Message, ChatMode, HealthResponse } from "@/types";
 import * as api from "@/lib/api";
@@ -15,7 +14,6 @@ export default function Home() {
   const [mode, setMode] = useState<ChatMode>("direct");
   const [isLoading, setIsLoading] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [isDocPanelOpen, setIsDocPanelOpen] = useState(false);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,14 +75,19 @@ export default function Home() {
     }
   };
 
-  const handleSendMessage = async (content: string) => {
-    if (!content.trim() || isLoading) return;
+  const handleSendMessage = async (content: string, attachedDocuments?: string[]) => {
+    if ((!content.trim() && (!attachedDocuments || attachedDocuments.length === 0)) || isLoading) return;
+
+    const displayContent =
+      attachedDocuments && attachedDocuments.length > 0
+        ? `[Attached: ${attachedDocuments.join(", ")}]\n${content}`
+        : content;
 
     // Optimistically add user message
     const userMsg: Message = {
       id: `temp-${Date.now()}`,
       role: "user",
-      content,
+      content: displayContent,
       created_at: new Date().toISOString(),
     };
     setMessages((prev) => [...prev, userMsg]);
@@ -96,6 +99,7 @@ export default function Home() {
         session_id: activeSessionId || undefined,
         message: content,
         mode,
+        attached_documents: attachedDocuments && attachedDocuments.length > 0 ? attachedDocuments : undefined,
       });
 
       // If new session was created, update state
@@ -158,21 +162,6 @@ export default function Home() {
             </h1>
             <HealthBadge health={health} />
           </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setIsDocPanelOpen(!isDocPanelOpen)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm transition-colors ${
-                isDocPanelOpen
-                  ? "bg-brand-600 text-white"
-                  : "bg-surface-lighter text-slate-300 hover:bg-slate-600"
-              }`}
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
-              Documents
-            </button>
-          </div>
         </header>
 
         {/* Chat Area */}
@@ -185,9 +174,6 @@ export default function Home() {
             onSendMessage={handleSendMessage}
             onModeChange={setMode}
           />
-          {isDocPanelOpen && (
-            <DocumentPanel onClose={() => setIsDocPanelOpen(false)} />
-          )}
         </div>
       </main>
     </div>

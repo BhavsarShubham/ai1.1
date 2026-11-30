@@ -1,4 +1,5 @@
 import json
+import mimetypes
 import shutil
 from pathlib import Path
 from typing import List, Optional, Dict, Any
@@ -10,7 +11,7 @@ from backend.config import settings
 from database.connection import get_db
 from database.models import ChatSession, ChatMessage, DocumentRecord
 from ai_engine.llm import get_llm_client
-from ai_engine.rag import rag_engine
+from ai_engine.rag import rag_engine, IMAGE_EXTENSIONS, DOC_EXTENSIONS
 from ai_engine.agents import ReActAgent
 
 router = APIRouter(prefix="/api", tags=["Assistant API"])
@@ -24,6 +25,7 @@ class ChatRequest(BaseModel):
     temperature: float = 0.7
     provider: Optional[str] = None
     model: Optional[str] = None
+    attached_documents: Optional[List[str]] = None
 
 class ChatResponse(BaseModel):
     session_id: str
@@ -128,22 +130,56 @@ def chat(req: ChatRequest, db: Session = Depends(get_db)):
         db.refresh(session)
 
     # 2. Record user message
-    user_msg = ChatMessage(session_id=session.id, role="user", content=req.message)
+    attached_names = [Path(n).name for n in (req.attached_documents or []) if n]
+    recorded_content = req.message
+    if attached_names:
+        recorded_content = f"[Attached: {', '.join(attached_names)}]\n{req.message}"
+    user_msg = ChatMessage(session_id=session.id, role="user", content=recorded_content)
     db.add(user_msg)
     db.commit()
+
+    # Resolve attached images vs documents
+    attached_images: List[Dict[str, Any]] = []
+    attached_docs: List[str] = []
+    for name in attached_names:
+        file_path = settings.DOCUMENTS_DIR / name
+        if not file_path.exists():
+            continue
+        ext = file_path.suffix.lower()
+        if ext in IMAGE_EXTENSIONS:
+            mime_type, _ = mimetypes.guess_type(str(file_path))
+            attached_images.append({
+                "filename": name,
+                "mime_type": mime_type or "image/png",
+                "data": file_path.read_bytes(),
+            })
+        else:
+            attached_docs.append(name)
 
     # 3. Process according to selected mode
     reply_text = ""
     sources = None
     steps = None
 
-    if req.mode == "rag":
-        # RAG mode: retrieve matching context from indexed documents
-        rag_prompt, sources = rag_engine.build_rag_prompt(req.message, top_k=4)
+    if req.mode == "rag" or attached_docs:
+        # RAG mode or document-attached query: retrieve context from attached or all indexed docs
+        rag_prompt, sources = rag_engine.build_rag_prompt(
+            req.message,
+            top_k=4,
+            document_names=attached_docs if attached_docs else None,
+        )
         llm = get_llm_client(provider=req.provider, model=req.model)
+        sys_prompt = (
+            "You are a helpful AI assistant. The user has uploaded document(s) in this chat and their text "
+            "is included in the prompt. Always use that provided text to answer the user's request directly."
+            if attached_docs
+            else None
+        )
         reply_text = llm.generate(
             prompt=rag_prompt,
-            temperature=req.temperature
+            system_prompt=sys_prompt,
+            temperature=req.temperature,
+            images=attached_images or None,
         )
 
     elif req.mode == "agent":
@@ -154,7 +190,7 @@ def chat(req: ChatRequest, db: Session = Depends(get_db)):
         steps = result.get("steps", [])
 
     else:
-        # Direct Chat mode: multi-turn conversational chat
+        # Direct Chat mode: multi-turn conversational chat (with optional image attachments)
         recent_messages = [
             {"role": m.role, "content": m.content}
             for m in session.messages[-8:]  # include recent context
@@ -163,7 +199,8 @@ def chat(req: ChatRequest, db: Session = Depends(get_db)):
         reply_text = llm.generate(
             prompt=req.message,
             history=recent_messages,
-            temperature=req.temperature
+            temperature=req.temperature,
+            images=attached_images or None,
         )
 
     # 4. Save assistant reply to database
@@ -225,41 +262,78 @@ def list_documents(db: Session = Depends(get_db)):
 
 @router.post("/documents/upload")
 async def upload_document(file: UploadFile = File(...), db: Session = Depends(get_db)):
-    destination = settings.DOCUMENTS_DIR / file.filename
+    safe_name = Path(file.filename or "uploaded_file").name
+    file_type = Path(safe_name).suffix.lower()
+    allowed_types = DOC_EXTENSIONS | IMAGE_EXTENSIONS
+    if file_type not in allowed_types:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Unsupported file type '{file_type}'. "
+                f"Supported documents: .pdf, .docx, .txt, .md, .csv, .json; "
+                f"Supported images: .png, .jpg, .jpeg, .webp, .gif, .bmp"
+            ),
+        )
+
+    destination = settings.DOCUMENTS_DIR / safe_name
     with open(destination, "wb") as buffer:
         shutil.copyfileobj(file.file, buffer)
 
     file_size = destination.stat().st_size
-    file_type = destination.suffix
+    is_image = file_type in IMAGE_EXTENSIONS
 
-    # Index into RAG engine
-    chunks_indexed = rag_engine.index_document(destination)
+    if is_image:
+        chunks_indexed = 0
+        doc_status = "image"
+    else:
+        chunks_indexed = rag_engine.index_document(destination)
+        doc_status = "indexed" if chunks_indexed > 0 else "empty"
 
     # Save or update record in database
-    existing = db.query(DocumentRecord).filter(DocumentRecord.filename == file.filename).first()
+    existing = db.query(DocumentRecord).filter(DocumentRecord.filename == safe_name).first()
     if existing:
+        existing.file_path = str(destination)
+        existing.file_type = file_type
         existing.chunk_count = chunks_indexed
         existing.file_size_bytes = file_size
-        existing.status = "indexed"
+        existing.status = doc_status
     else:
         record = DocumentRecord(
-            filename=file.filename,
+            filename=safe_name,
             file_path=str(destination),
             file_type=file_type,
             file_size_bytes=file_size,
             chunk_count=chunks_indexed,
-            status="indexed"
+            status=doc_status
         )
         db.add(record)
     
     db.commit()
 
     return {
-        "filename": file.filename,
+        "filename": safe_name,
         "chunks_indexed": chunks_indexed,
-        "status": "indexed",
-        "file_size": file_size
+        "status": doc_status,
+        "file_size": file_size,
+        "file_type": file_type,
+        "is_image": is_image,
     }
+
+@router.delete("/documents/{filename}")
+def delete_document(filename: str, db: Session = Depends(get_db)):
+    safe_name = Path(filename).name
+    rag_engine.remove_document(safe_name)
+
+    file_path = settings.DOCUMENTS_DIR / safe_name
+    if file_path.exists() and file_path.is_file():
+        file_path.unlink()
+
+    record = db.query(DocumentRecord).filter(DocumentRecord.filename == safe_name).first()
+    if record:
+        db.delete(record)
+        db.commit()
+
+    return {"detail": f"Deleted {safe_name}"}
 
 @router.post("/documents/reindex")
 def reindex_all(db: Session = Depends(get_db)):
@@ -269,18 +343,20 @@ def reindex_all(db: Session = Depends(get_db)):
     for filename, count in results.items():
         file_path = settings.DOCUMENTS_DIR / filename
         file_size = file_path.stat().st_size if file_path.exists() else 0
+        ext = file_path.suffix.lower()
+        doc_status = "image" if ext in IMAGE_EXTENSIONS else ("indexed" if count > 0 else "empty")
         existing = db.query(DocumentRecord).filter(DocumentRecord.filename == filename).first()
         if existing:
             existing.chunk_count = count
-            existing.status = "indexed"
+            existing.status = doc_status
         else:
             rec = DocumentRecord(
                 filename=filename,
                 file_path=str(file_path),
-                file_type=file_path.suffix,
+                file_type=ext,
                 file_size_bytes=file_size,
                 chunk_count=count,
-                status="indexed"
+                status=doc_status
             )
             db.add(rec)
     db.commit()

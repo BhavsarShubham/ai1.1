@@ -1,4 +1,6 @@
 import os
+import base64
+import io
 import requests
 import logging
 from typing import List, Dict, Optional, Any
@@ -93,26 +95,28 @@ class LLMClient:
         system_prompt: Optional[str] = None,
         history: Optional[List[Dict[str, str]]] = None,
         temperature: float = 0.7,
-        max_tokens: int = 2048
+        max_tokens: int = 2048,
+        images: Optional[List[Dict[str, Any]]] = None
     ) -> str:
         """Generate a response using the configured backend, with graceful fallback."""
         try:
             if self.active_backend == "ollama":
-                return self._generate_ollama(prompt, system_prompt, history, temperature)
+                return self._generate_ollama(prompt, system_prompt, history, temperature, images=images)
             elif self.active_backend == "gemini":
-                return self._generate_gemini(prompt, system_prompt, history, temperature)
+                return self._generate_gemini(prompt, system_prompt, history, temperature, images=images)
             elif self.active_backend == "openai":
-                return self._generate_openai(prompt, system_prompt, history, temperature, max_tokens)
+                return self._generate_openai(prompt, system_prompt, history, temperature, max_tokens, images=images)
         except Exception as e:
             logger.error(f"Error calling {self.active_backend}: {e}. Falling back to mock.")
-        return self._generate_mock(prompt, system_prompt, history)
+        return self._generate_mock(prompt, system_prompt, history, images=images)
 
     def _generate_gemini(
         self,
         prompt: str,
         system_prompt: Optional[str],
         history: Optional[List[Dict[str, str]]],
-        temperature: float
+        temperature: float,
+        images: Optional[List[Dict[str, Any]]] = None
     ) -> str:
         messages = []
         if history:
@@ -121,7 +125,11 @@ class LLMClient:
                 messages.append({"role": role, "parts": [msg.get("content", "")]})
         
         full_prompt = f"{system_prompt}\n\n{prompt}" if system_prompt else prompt
-        messages.append({"role": "user", "parts": [full_prompt]})
+        parts: List[Any] = [full_prompt]
+        if images:
+            for img in images:
+                parts.append({"mime_type": img["mime_type"], "data": img["data"]})
+        messages.append({"role": "user", "parts": parts})
 
         response = self.gemini_client.generate_content(
             messages,
@@ -135,15 +143,27 @@ class LLMClient:
         system_prompt: Optional[str],
         history: Optional[List[Dict[str, str]]],
         temperature: float,
-        max_tokens: int
+        max_tokens: int,
+        images: Optional[List[Dict[str, Any]]] = None
     ) -> str:
-        messages = []
+        messages: List[Dict[str, Any]] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         if history:
             for msg in history:
                 messages.append({"role": msg.get("role", "user"), "content": msg.get("content", "")})
-        messages.append({"role": "user", "content": prompt})
+
+        if images:
+            content: List[Dict[str, Any]] = [{"type": "text", "text": prompt}]
+            for img in images:
+                b64 = base64.b64encode(img["data"]).decode("utf-8")
+                content.append({
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{img['mime_type']};base64,{b64}"}
+                })
+            messages.append({"role": "user", "content": content})
+        else:
+            messages.append({"role": "user", "content": prompt})
 
         response = self.openai_client.chat.completions.create(
             model=self.model_name or "gpt-4o-mini",
@@ -157,21 +177,51 @@ class LLMClient:
         self,
         prompt: str,
         system_prompt: Optional[str],
-        history: Optional[List[Dict[str, str]]]
+        history: Optional[List[Dict[str, str]]],
+        images: Optional[List[Dict[str, Any]]] = None
     ) -> str:
         """
         Smart local assistant for offline or zero-configuration development.
         Answers common queries, extracts RAG context, and instructs on adding keys.
         """
         prompt_lower = prompt.lower()
+
+        if images:
+            img_summaries = []
+            for img in images:
+                info = img.get("filename", "image")
+                try:
+                    from PIL import Image
+                    with Image.open(io.BytesIO(img["data"])) as pil_img:
+                        info = f"{info} ({pil_img.format}, {pil_img.width}x{pil_img.height}px)"
+                except Exception:
+                    pass
+                img_summaries.append(info)
+            joined = ", ".join(img_summaries)
+            return (
+                f"I received your image(s): **{joined}**.\n\n"
+                "Currently the server is running in **offline fallback mode** (no vision-capable LLM is active), "
+                "so I cannot visually inspect the image contents yet.\n\n"
+                "To enable full image understanding:\n"
+                "- Set `GOOGLE_API_KEY` (Gemini) or `OPENAI_API_KEY` (GPT-4o) in `.env`, **or**\n"
+                "- Run a local Ollama vision model (e.g., `ollama pull llama3.2-vision` or `llava`)."
+            )
         
         # Check if RAG context was injected
-        if "context:" in prompt_lower or "reference documents:" in prompt_lower:
+        if "context:" in prompt_lower or "reference documents:" in prompt_lower or "uploaded content:" in prompt_lower:
+            excerpt = ""
+            if "UPLOADED CONTENT:" in prompt:
+                section = prompt.split("UPLOADED CONTENT:", 1)[1].split("USER REQUEST:", 1)[0].strip()
+                excerpt = f"\n\n**Retrieved Excerpt:**\n> {section[:500]}{'...' if len(section) > 500 else ''}\n"
+            elif "REFERENCE DOCUMENTS:" in prompt:
+                section = prompt.split("REFERENCE DOCUMENTS:", 1)[1].split("USER QUESTION:", 1)[0].strip()
+                excerpt = f"\n\n**Retrieved Excerpt:**\n> {section[:500]}{'...' if len(section) > 500 else ''}\n"
             return (
                 "Based on the provided documents:\n\n"
-                "I analyzed your indexed reference knowledge. The document indicates key details "
-                "relevant to your question. You can review the exact citations in the sources panel.\n\n"
-                "*Tip: To enable live generative synthesis from Gemini or OpenAI, add `GOOGLE_API_KEY` or `OPENAI_API_KEY` to your `.env` or sidebar settings.*"
+                "I retrieved the most relevant sections from your uploaded document(s). "
+                "You can review the exact citations in the sources panel below."
+                f"{excerpt}\n"
+                "*Tip: To enable live generative synthesis from Gemini, OpenAI, or Ollama, configure an active LLM in `.env`.*"
             )
 
         if "hello" in prompt_lower or "hi" in prompt_lower:
@@ -183,8 +233,8 @@ class LLMClient:
         return (
             f"I have received your request: \"{prompt.strip()}\"\n\n"
             "This AI Assistant is fully operational! To enable real-time generative responses with "
-            "Gemini (e.g. Gemini 1.5 Flash/Pro) or OpenAI (e.g. GPT-4o), please set your `GOOGLE_API_KEY` "
-            "or `OPENAI_API_KEY` in `backend/config.py`, the `.env` file, or via the Streamlit Settings panel."
+            "Gemini (e.g. Gemini 1.5 Flash/Pro), OpenAI (e.g. GPT-4o), or local Ollama, please set your `GOOGLE_API_KEY`, "
+            "`OPENAI_API_KEY`, or start Ollama."
         )
 
     def _generate_ollama(
@@ -192,16 +242,20 @@ class LLMClient:
         prompt: str,
         system_prompt: Optional[str] = None,
         history: Optional[List[Dict[str, str]]] = None,
-        temperature: float = 0.7
+        temperature: float = 0.7,
+        images: Optional[List[Dict[str, Any]]] = None
     ) -> str:
         """Generate a response using locally-run Ollama (Llama) via /api/chat or /api/generate."""
-        messages = []
+        messages: List[Dict[str, Any]] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         if history:
             for msg in history:
                 messages.append({"role": msg.get("role", "user"), "content": msg.get("content", "")})
-        messages.append({"role": "user", "content": prompt})
+        user_msg: Dict[str, Any] = {"role": "user", "content": prompt}
+        if images:
+            user_msg["images"] = [base64.b64encode(img["data"]).decode("utf-8") for img in images]
+        messages.append(user_msg)
 
         payload = {
             "model": self.model_name or "llama3.2:1b",
