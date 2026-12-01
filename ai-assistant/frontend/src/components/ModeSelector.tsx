@@ -1,5 +1,6 @@
 "use client";
 
+import { Bot, MessageSquare } from "lucide-react";
 import type { ChatMode } from "@/types";
 
 interface ModeSelectorProps {
@@ -7,24 +8,25 @@ interface ModeSelectorProps {
   onModeChange: (mode: ChatMode) => void;
 }
 
-const modes: { value: ChatMode; label: string; icon: string }[] = [
-  { value: "direct", label: "Chat", icon: "💬" },
-  { value: "agent", label: "Agent", icon: "🤖" },
+const modes: { value: ChatMode; label: string; icon: React.ReactNode }[] = [
+  { value: "direct", label: "Chat", icon: <MessageSquare className="w-3.5 h-3.5" /> },
+  { value: "agent", label: "Agent", icon: <Bot className="w-3.5 h-3.5" /> },
 ];
 
 export function ModeSelector({ mode, onModeChange }: ModeSelectorProps) {
   return (
-    <div className="flex items-center gap-1 bg-surface rounded-lg p-1 w-fit">
+    <div className="inline-flex items-center gap-1 bg-white/[0.04] border border-white/[0.06] rounded-lg p-0.5">
       {modes.map((m) => (
         <button
           key={m.value}
+          type="button"
           onClick={() => onModeChange(m.value)}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${mode === m.value
-              ? "bg-brand-600 text-white shadow-sm"
-              : "text-slate-400 hover:text-slate-200 hover:bg-surface-lighter"
+          className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all ${mode === m.value
+              ? "bg-brand-600 text-white shadow-sm shadow-brand-600/30"
+              : "text-zinc-400 hover:text-zinc-200 hover:bg-white/[0.04]"
             }`}
         >
-          <span>{m.icon}</span>
+          {m.icon}
           {m.label}
         </button>
       ))}

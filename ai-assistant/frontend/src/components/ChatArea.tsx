@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { ArrowUp, Bot, FileText, Image as ImageIcon, MessageSquare, Paperclip, Sparkles, X } from "lucide-react";
 import { ChatMessage } from "@/components/ChatMessage";
 import { ModeSelector } from "@/components/ModeSelector";
 import * as api from "@/lib/api";
@@ -172,66 +173,88 @@ export function ChatArea({
       }}
     >
       {isDragging && (
-        <div className="absolute inset-0 z-20 bg-brand-600/20 border-2 border-dashed border-brand-400 flex items-center justify-center backdrop-blur-xs pointer-events-none">
-          <div className="bg-surface px-6 py-4 rounded-xl border border-brand-500 text-slate-100 text-sm font-medium shadow-lg">
-            📎 Drop documents, images, or text files here to ask AI
+        <div className="absolute inset-0 z-20 bg-brand-600/15 border-2 border-dashed border-brand-400/70 flex items-center justify-center backdrop-blur-sm pointer-events-none">
+          <div className="bg-surface-light px-6 py-4 rounded-2xl border border-brand-500/40 text-zinc-100 text-sm font-medium shadow-2xl flex items-center gap-2.5">
+            <Paperclip className="w-4 h-4 text-brand-400" />
+            Drop documents, images, or text files here
           </div>
         </div>
       )}
       {/* Messages */}
       <div className="flex-1 overflow-y-auto scrollbar-thin">
         {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center px-4">
-            <div className="text-6xl mb-4">🤖</div>
-            <h2 className="text-2xl font-bold text-slate-200 mb-2">
-              AI Assistant
+          <div className="flex flex-col items-center justify-center h-full text-center px-4 py-10">
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-500/10 border border-brand-500/20 text-brand-300 text-xs font-medium mb-5">
+              <Sparkles className="w-3.5 h-3.5" />
+              Multimodal &amp; Agent Workspace
+            </div>
+            <h2 className="text-3xl sm:text-4xl font-bold tracking-tight bg-gradient-to-b from-white to-zinc-400 bg-clip-text text-transparent mb-3">
+              What would you like to explore?
             </h2>
-            <p className="text-slate-400 max-w-md mb-6">
-              Chat directly, attach documents, images, or text to ask questions, or let
-              the autonomous agent solve complex tasks with tools.
+            <p className="text-zinc-400 text-sm max-w-md mb-8 leading-relaxed">
+              Ask questions, attach PDFs, DOCX, images, or text files directly in chat,
+              or switch to Agent mode for multi-step reasoning.
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl w-full">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-xl w-full mb-6">
               {[
                 {
-                  icon: "💬",
-                  title: "Chat",
-                  desc: "Chat with memory or attach docs, images & text",
+                  icon: <MessageSquare className="w-5 h-5 text-brand-400" />,
+                  title: "Chat & Files",
+                  desc: "Conversational AI with instant doc, image & text Q&A",
                   m: "direct" as ChatMode,
                 },
                 {
-                  icon: "🤖",
-                  title: "Agent Mode",
-                  desc: "Autonomous reasoning with tool execution",
+                  icon: <Bot className="w-5 h-5 text-emerald-400" />,
+                  title: "Autonomous Agent",
+                  desc: "Multi-step reasoning with search, math & time tools",
                   m: "agent" as ChatMode,
                 },
               ].map((item) => (
                 <button
                   key={item.m}
                   onClick={() => onModeChange(item.m)}
-                  className={`p-4 rounded-xl border text-left transition-all hover:scale-[1.02] ${
+                  className={`group p-4 rounded-2xl border text-left transition-all ${
                     mode === item.m
-                      ? "border-brand-500 bg-brand-600/10"
-                      : "border-slate-700 bg-surface-light hover:border-slate-600"
+                      ? "border-brand-500/50 bg-brand-500/[0.08] shadow-lg shadow-brand-500/10"
+                      : "border-white/[0.07] bg-surface-light/70 hover:border-white/[0.14] hover:bg-surface-lighter/60"
                   }`}
                 >
-                  <div className="text-2xl mb-2">{item.icon}</div>
-                  <div className="font-medium text-sm text-slate-200">{item.title}</div>
-                  <div className="text-xs text-slate-500 mt-1">{item.desc}</div>
+                  <div className="w-9 h-9 rounded-xl bg-white/[0.05] border border-white/[0.06] flex items-center justify-center mb-3 group-hover:scale-105 transition-transform">
+                    {item.icon}
+                  </div>
+                  <div className="font-semibold text-sm text-zinc-100">{item.title}</div>
+                  <div className="text-xs text-zinc-400 mt-1 leading-relaxed">{item.desc}</div>
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 max-w-xl">
+              {[
+                "Summarize an uploaded document",
+                "What is 250 * 18 and what docs are loaded?",
+                "Explain the key points in simple terms",
+              ].map((suggestion) => (
+                <button
+                  key={suggestion}
+                  type="button"
+                  onClick={() => setInput(suggestion)}
+                  className="px-3 py-1.5 rounded-full text-xs text-zinc-400 hover:text-zinc-100 bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.07] transition-colors"
+                >
+                  {suggestion}
                 </button>
               ))}
             </div>
           </div>
         ) : (
-          <div className="max-w-4xl mx-auto py-4 px-4 space-y-1">
+          <div className="max-w-3xl mx-auto py-6 px-4 space-y-2">
             {messages.map((msg) => (
               <ChatMessage key={msg.id} message={msg} />
             ))}
             {isLoading && (
-              <div className="flex items-start gap-3 py-4">
-                <div className="w-8 h-8 rounded-lg bg-emerald-600/20 text-emerald-400 flex items-center justify-center text-sm shrink-0">
-                  🤖
+              <div className="flex items-start gap-3.5 py-4">
+                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                  <Bot className="w-4 h-4" />
                 </div>
-                <div className="flex items-center gap-1.5 pt-2">
+                <div className="flex items-center gap-1.5 pt-2.5">
                   <div className="w-2 h-2 bg-brand-400 rounded-full dot-1" />
                   <div className="w-2 h-2 bg-brand-400 rounded-full dot-2" />
                   <div className="w-2 h-2 bg-brand-400 rounded-full dot-3" />
@@ -245,123 +268,124 @@ export function ChatArea({
 
       {/* Error Banner */}
       {error && (
-        <div className="mx-4 mb-2 px-4 py-2 bg-red-500/10 border border-red-500/30 rounded-lg text-sm text-red-400">
-          {error}
+        <div className="max-w-3xl w-full mx-auto px-4 mb-2">
+          <div className="px-4 py-2.5 bg-red-500/10 border border-red-500/25 rounded-xl text-xs text-red-300">
+            {error}
+          </div>
         </div>
       )}
 
-      {/* Input Area */}
-      <div className="border-t border-slate-700 bg-surface-light/30 p-4">
-        <div className="max-w-4xl mx-auto">
-          <ModeSelector mode={mode} onModeChange={onModeChange} />
-
-          {/* Attached Files Preview */}
-          {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 mt-2">
-              {attachments.map((att) => (
-                <div
-                  key={att.id}
-                  className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
-                    att.error
-                      ? "border-red-500/50 bg-red-500/10 text-red-300"
-                      : "border-slate-600 bg-surface text-slate-200"
-                  }`}
-                >
-                  {att.isImage && att.previewUrl ? (
-                    <img
-                      src={att.previewUrl}
-                      alt={att.filename}
-                      className="w-6 h-6 rounded object-cover shrink-0"
-                    />
-                  ) : (
-                    <span>{att.isImage ? "🖼️" : "📄"}</span>
-                  )}
-                  <span className="max-w-[160px] truncate font-medium">
-                    {att.filename}
-                  </span>
-                  {att.uploading ? (
-                    <span className="text-slate-400 animate-pulse">Uploading...</span>
-                  ) : att.error ? (
-                    <span className="text-red-400 truncate max-w-[140px]" title={att.error}>
-                      Failed
-                    </span>
-                  ) : att.status === "empty" ? (
-                    <span className="text-amber-400" title="No text could be extracted from this file">
-                      No text
-                    </span>
-                  ) : (
-                    <span className="text-emerald-400">
-                      {att.isImage ? "Image" : `${att.chunksIndexed ?? 0} chunks`}
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => removeAttachment(att.id)}
-                    className="ml-1 text-slate-400 hover:text-slate-200"
-                    title="Remove attachment"
+      {/* Floating Composer Dock */}
+      <div className="px-4 pb-5 pt-2">
+        <div className="max-w-3xl mx-auto">
+          <form
+            onSubmit={handleSubmit}
+            className="rounded-2xl bg-surface-light/90 backdrop-blur-xl border border-white/[0.1] focus-within:border-brand-500/50 focus-within:ring-2 focus-within:ring-brand-500/15 shadow-2xl shadow-black/40 transition-all"
+          >
+            {/* Attached Files Preview */}
+            {attachments.length > 0 && (
+              <div className="flex flex-wrap gap-2 px-3.5 pt-3">
+                {attachments.map((att) => (
+                  <div
+                    key={att.id}
+                    className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs ${
+                      att.error
+                        ? "border-red-500/40 bg-red-500/10 text-red-300"
+                        : "border-white/[0.08] bg-white/[0.04] text-zinc-200"
+                    }`}
                   >
-                    ✕
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+                    {att.isImage && att.previewUrl ? (
+                      <img
+                        src={att.previewUrl}
+                        alt={att.filename}
+                        className="w-6 h-6 rounded-md object-cover shrink-0"
+                      />
+                    ) : att.isImage ? (
+                      <ImageIcon className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    ) : (
+                      <FileText className="w-3.5 h-3.5 text-brand-400 shrink-0" />
+                    )}
+                    <span className="max-w-[160px] truncate font-medium">
+                      {att.filename}
+                    </span>
+                    {att.uploading ? (
+                      <span className="text-zinc-400 animate-pulse">Uploading...</span>
+                    ) : att.error ? (
+                      <span className="text-red-400 truncate max-w-[140px]" title={att.error}>
+                        Failed
+                      </span>
+                    ) : att.status === "empty" ? (
+                      <span className="text-amber-400" title="No text could be extracted from this file">
+                        No text
+                      </span>
+                    ) : (
+                      <span className="text-emerald-400 text-[11px]">
+                        {att.isImage ? "Image" : `${att.chunksIndexed ?? 0} chunks`}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => removeAttachment(att.id)}
+                      className="ml-0.5 p-0.5 rounded hover:bg-white/10 text-zinc-400 hover:text-zinc-100 transition-colors"
+                      title="Remove attachment"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept={ACCEPTED_FILE_TYPES}
-            onChange={handleFileChange}
-            className="hidden"
-          />
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept={ACCEPTED_FILE_TYPES}
+              onChange={handleFileChange}
+              className="hidden"
+            />
 
-          <form onSubmit={handleSubmit} className="flex items-end gap-2 mt-2">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
+            <textarea
+              ref={textareaRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onPaste={handlePaste}
+              placeholder={
+                attachments.length > 0
+                  ? "Ask a question about your attached file(s)..."
+                  : mode === "agent"
+                  ? "Give the autonomous agent a goal..."
+                  : "Ask anything, or attach a doc, image, or text file..."
+              }
+              rows={1}
+              className="w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none"
               disabled={isLoading}
-              className="shrink-0 p-3 bg-surface border border-slate-600 hover:border-brand-500 hover:bg-surface-lighter disabled:opacity-50 text-slate-300 rounded-xl transition-colors"
-              title="Attach document, image, or text file"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"
-                />
-              </svg>
-            </button>
-            <div className="flex-1 relative">
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-                onPaste={handlePaste}
-                placeholder={
-                  attachments.length > 0
-                    ? "Ask a question about your attached file(s)..."
-                    : mode === "agent"
-                    ? "Give the agent a goal..."
-                    : "Send a message or attach a doc, image, or text..."
-                }
-                rows={1}
-                className="w-full resize-none rounded-xl border border-slate-600 bg-surface px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500/50 transition-colors"
-                disabled={isLoading}
-              />
+            />
+
+            <div className="flex items-center justify-between px-3 pb-2.5 pt-1">
+              <div className="flex items-center gap-2">
+                <ModeSelector mode={mode} onModeChange={onModeChange} />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isLoading}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] disabled:opacity-50 transition-colors"
+                  title="Attach document, image, or text file"
+                >
+                  <Paperclip className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Attach</span>
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={(!input.trim() && readyAttachments.length === 0) || isLoading || isUploadingAny}
+                className="p-2 bg-brand-600 hover:bg-brand-500 disabled:bg-white/[0.06] disabled:text-zinc-600 disabled:cursor-not-allowed text-white rounded-xl transition-all shadow-sm shadow-brand-600/20"
+                title="Send message"
+              >
+                <ArrowUp className="w-4 h-4" />
+              </button>
             </div>
-            <button
-              type="submit"
-              disabled={(!input.trim() && readyAttachments.length === 0) || isLoading || isUploadingAny}
-              className="shrink-0 p-3 bg-brand-600 hover:bg-brand-700 disabled:bg-slate-700 disabled:cursor-not-allowed text-white rounded-xl transition-colors"
-              title="Send message"
-            >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 19V5m0 0l-7 7m7-7l7 7" />
-              </svg>
-            </button>
           </form>
         </div>
       </div>
